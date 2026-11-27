@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RUNNEXA Beacon – live location</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  html,body{margin:0;height:100%;background:#0B0C0F;color:#F4F5F7;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  #map{position:absolute;inset:0}
+  .panel{position:absolute;left:12px;right:12px;bottom:16px;z-index:1000;background:rgba(22,24,29,.92);border:1px solid #2A2D34;border-radius:20px;padding:14px 16px;max-width:520px;margin:0 auto}
+  .k{font-size:11px;letter-spacing:1.6px;font-weight:800;color:#E2B867}
+  .name{font-size:20px;font-weight:800;margin:2px 0 6px}
+  .row{display:flex;gap:18px}
+  .v{font-size:22px;font-weight:800}
+  .l{font-size:11px;color:#A3A7B0;letter-spacing:1px}
+  .st{font-size:13px;color:#A3A7B0;margin-top:8px}
+  .live{color:#C6F432;font-weight:700}
+  .dot{width:16px;height:16px;border-radius:50%;background:#C6F432;border:3px solid #0B0C0F;box-shadow:0 0 18px #C6F432}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="panel">
+  <div class="k">RUNNEXA BEACON</div>
+  <div class="name" id="name">Loading…</div>
+  <div class="row">
+    <div><div class="v" id="dist">–</div><div class="l">KM</div></div>
+    <div><div class="v" id="time">–</div><div class="l">TIME</div></div>
+  </div>
+  <div class="st" id="status"></div>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const URL_ = "https://wloyqzyiibartlassldh.supabase.co/rest/v1/rpc/beacon_get";
+const KEY = "sb_publishable_FafYnqT9KKEMjahugI3vIA_PUlwjdSH"; // public (publishable) key — read-only access to this one function
+const token = location.hash.slice(1);
+const map = L.map('map', { zoomControl: false }).setView([23.2599, 77.4126], 13);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+const icon = L.divIcon({ className: '', html: '<div class="dot"></div>', iconSize: [16, 16] });
+let marker = null, trail = L.polyline([], { color: '#C6F432', weight: 4 }).addTo(map), first = true;
+function fmt(s){ s=Math.round(s); const h=Math.floor(s/3600), m=Math.floor(s%3600/60), x=s%60; return (h? h+':'+String(m).padStart(2,'0') : m)+':'+String(x).padStart(2,'0'); }
+function ago(iso){ const s=(Date.now()-Date.parse(iso))/1000; return s<90? 'just now' : Math.round(s/60)+' min ago'; }
+async function tick(){
+  if (!token) { document.getElementById('name').textContent = 'Link is incomplete'; return; }
+  try {
+    const r = await fetch(URL_, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_token: token }) });
+    const b = await r.json();
+    if (!b) { document.getElementById('name').textContent = 'This Beacon has expired'; document.getElementById('status').textContent = 'Links stop working 12 hours after the activity started.'; return; }
+    document.getElementById('name').textContent = b.name + (b.sport ? ' · ' + b.sport : '');
+    document.getElementById('dist').textContent = (b.distance_m / 1000).toFixed(2);
+    document.getElementById('time').textContent = fmt(b.elapsed_s);
+    const st = document.getElementById('status');
+    if (b.ended) { st.textContent = 'Activity finished — location is no longer shared.'; if (marker) { map.removeLayer(marker); marker = null; } return; }
+    st.innerHTML = b.active ? '<span class="live">● Live</span> · updated ' + ago(b.updated_at) : 'Waiting for GPS… last update ' + ago(b.updated_at);
+    if (b.lat != null) {
+      const p = [b.lat, b.lng];
+      if (!marker) marker = L.marker(p, { icon }).addTo(map); else marker.setLatLng(p);
+      trail.addLatLng(p);
+      if (first) { map.setView(p, 15); first = false; }
+    }
+  } catch (e) { document.getElementById('status').textContent = 'No connection — retrying…'; }
+}
+tick(); setInterval(tick, 20000);
+</script>
+</body>
+</html>
